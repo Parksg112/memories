@@ -211,13 +211,28 @@ export function buildTimelineModel(photos, peopleRegistry, customChapters) {
     });
   }
 
-  // Assign each photo its exact normalized timeline x
-  const photoXs = validPhotos.map((ph) => {
-    const bi = binIdxMap.get(`${ph.year}|${ph.quarter || 2}`);
-    const b = bi !== undefined ? bins[bi] : bins[0];
-    const jitter = (((ph.day || 15) - 15) / 30) * (1 / Math.max(8, bins.length)) * 0.55;
-    return clamp(b.x + jitter, 0.002, 0.998);
-  });
+  // Distribute every photo evenly across its year so hand-scrubbing smoothly flips through EVERY single photo!
+  const yearBoundByYr = new Map(yearBounds.map((yb) => [yb.year, yb]));
+  const photosByYr = new Map();
+  for (let i = 0; i < validPhotos.length; i++) {
+    const yr = validPhotos[i].year;
+    if (!photosByYr.has(yr)) photosByYr.set(yr, []);
+    photosByYr.get(yr).push(i);
+  }
+  const photoXs = new Array(validPhotos.length);
+  for (const [yr, idxs] of photosByYr.entries()) {
+    const yb = yearBoundByYr.get(yr) || yearBounds[0];
+    const span = yb.x1 - yb.x0;
+    for (let k = 0; k < idxs.length; k++) {
+      const i = idxs[k];
+      const ph = validPhotos[i];
+      const dateFrac = ((Math.max(1, ph.month || 6) - 1) + (Math.max(1, ph.day || 15) - 1) / 31) / 12;
+      const rankFrac = (k + 0.5) / Math.max(1, idxs.length);
+      // Blend true calendar date with rank order so bursts/same-month photos still separate cleanly as you scrub!
+      const frac = clamp(dateFrac * 0.55 + rankFrac * 0.45, 0.02, 0.98);
+      photoXs[i] = clamp(yb.x0 + frac * span, 0.002, 0.998);
+    }
+  }
 
   return { years, yearBounds, bins, series, maxPeak, eraSpans, chapters, photos: validPhotos, photoXs };
 }

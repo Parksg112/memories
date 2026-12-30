@@ -189,7 +189,7 @@ function updateReadout(photo) {
 function syncPlayheadPhoto(force = false) {
   if (!app.model || !app.model.photos.length) return;
   const now = performance.now() / 1000;
-  if (!force && now - app.lastPhotoSwitch < (app.scrubbing ? 0.16 : 2.8)) return;
+  if (!force && now - app.lastPhotoSwitch < (app.scrubbing ? 0.045 : 2.8)) return;
 
   // Determine active dominant person right under the playhead
   let bestP = null, bestV = 0;
@@ -200,7 +200,7 @@ function syncPlayheadPhoto(force = false) {
   }
   app.activePerson = bestP ? bestP.name : (app.model.series[0]?.name || "");
 
-  // Pick nearest photo with an image preview, preferring the active/isolated person
+  // Pick nearest photo with an image preview (when hand-scrubbing, step cleanly through every photo!)
   const photos = app.model.photos;
   const xs = app.model.photoXs;
   let bestIdx = -1;
@@ -211,8 +211,8 @@ function syncPlayheadPhoto(force = false) {
     if (!ph.previewBlob && !ph.thumbBlob && !ph.imageUrl) continue;
     const dist = Math.abs(xs[i] - app.playX);
     const hasPerson = app.activePerson && (ph.people || []).some((t) => String(t).toUpperCase() === app.activePerson);
-    const penalty = app.isolatedPerson ? (hasPerson ? 0 : 0.85) : (hasPerson ? 0 : 0.06);
-    const repeatPenalty = !force && ph.id === app.activePhotoId ? 0.035 : 0;
+    const penalty = app.isolatedPerson ? (hasPerson ? 0 : 0.85) : (app.scrubbing ? 0 : (hasPerson ? 0 : 0.035));
+    const repeatPenalty = !force && !app.scrubbing && ph.id === app.activePhotoId ? 0.035 : 0;
     const score = dist + penalty + repeatPenalty;
     if (score < bestScore) {
       bestScore = score;
@@ -222,9 +222,10 @@ function syncPlayheadPhoto(force = false) {
 
   const chosen = bestIdx >= 0 ? photos[bestIdx] : photos[0];
   if (chosen) {
+    const changed = chosen.id !== app.activePhotoId;
     app.activePhotoId = chosen.id;
     app.lastPhotoSwitch = now;
-    particles.showPhoto(chosen);
+    if (changed || force) particles.showPhoto(chosen);
     updateReadout(chosen);
   }
 }
@@ -262,46 +263,85 @@ function loop() {
 // Timeline Scrubbing & Pointer Interactions
 // ---------------------------------------------------------------------------
 function setupScrubbing() {
+  const stage = $("timelineStage");
   const wrap = $("waveCanvas").parentElement;
+  const yearAxis = $("yearAxis");
 
-  const scrubFromClientX = (clientX) => {
+  const scrubFromClientX = (clientX, immediate = false) => {
     const rect = wrap.getBoundingClientRect();
     app.playX = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    syncPlayheadPhoto(false);
+    syncPlayheadPhoto(immediate);
     updateReadout(app.model?.photos.find((p) => p.id === app.activePhotoId));
   };
 
-  wrap.addEventListener("pointerenter", () => {
+  stage.addEventListener("pointerenter", () => {
     clearTimeout(app.expandTimer);
     setTimelineExpanded(true);
   });
-  wrap.addEventListener("pointerleave", () => {
+  stage.addEventListener("pointerleave", () => {
     if (app.scrubbing) return;
     clearTimeout(app.expandTimer);
     app.expandTimer = setTimeout(() => setTimelineExpanded(false), 1200);
   });
-  wrap.addEventListener("pointerdown", (ev) => {
+
+  const startScrub = (ev) => {
+    ev.preventDefault();
     app.scrubbing = true;
-    wrap.setPointerCapture(ev.pointerId);
+    particles.setScrubbing(true);
+    try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch {}
     setTimelineExpanded(true);
-    scrubFromClientX(ev.clientX);
-  });
-  wrap.addEventListener("pointermove", (ev) => {
+    scrubFromClientX(ev.clientX, true);
+  };
+  wrap.addEventListener("pointerdown", startScrub);
+  yearAxis.addEventListener("pointerdown", startScrub);
+
+  window.addEventListener("pointermove", (ev) => {
     if (!app.scrubbing) return;
-    scrubFromClientX(ev.clientX);
+    scrubFromClientX(ev.clientX, false);
   });
   const endScrub = () => {
     if (!app.scrubbing) return;
     app.scrubbing = false;
+    particles.setScrubbing(false);
     syncPlayheadPhoto(true);
   };
-  wrap.addEventListener("pointerup", endScrub);
-  wrap.addEventListener("pointercancel", endScrub);
+  window.addEventListener("pointerup", endScrub);
+  window.addEventListener("pointercancel", endScrub);
+
+  // Also allow direct touch/drag 3D Gaussian-splat orbiting right on the upper photo canvas!
+  const glCan = $("glCanvas");
+  let orbitDrag = false;
+  let lastOx = 0, lastOy = 0;
+  glCan.addEventListener("pointerdown", (ev) => {
+    orbitDrag = true;
+    lastOx = ev.clientX;
+    lastOy = ev.clientY;
+    particles.setUserOrbiting(true);
+    try { glCan.setPointerCapture(ev.pointerId); } catch {}
+  });
+  glCan.addEventListener("pointermove", (ev) => {
+    if (!orbitDrag) return;
+    const dx = ev.clientX - lastOx;
+    const dy = ev.clientY - lastOy;
+    lastOx = ev.clientX;
+    lastOy = ev.clientY;
+    particles.nudgeOrbit(-dx * 0.0075, dy * 0.0055);
+  });
+  const endOrbit = () => {
+    if (!orbitDrag) return;
+    orbitDrag = false;
+    particles.setUserOrbiting(false);
+  };
+  glCan.addEventListener("pointerup", endOrbit);
+  glCan.addEventListener("pointercancel", endOrbit);
+  glCan.addEventListener("dblclick", () => particles.resetOrbit());
 
   // Subtle 3D parallax + wake top-left Settings pill on cursor/touch move
   window.addEventListener("pointermove", (ev) => {
     wakeHud();
-    particles.setPointer((ev.clientX / window.innerWidth) * 2 - 1, (ev.clientY / window.innerHeight) * 2 - 1);
+    if (!orbitDrag) {
+      particles.setPointer((ev.clientX / window.innerWidth) * 2 - 1, (ev.clientY / window.innerHeight) * 2 - 1);
+    }
   });
   window.addEventListener("pointerdown", () => wakeHud());
 }
