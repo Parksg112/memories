@@ -182,8 +182,8 @@ export class ParticleEngine {
     this.relief = 0.84;
     this.expanded = false;
     this.scrubbing = false;
-    this.offsetYCurr = 0.28;
-    this.scaleCurr = 0.88;
+    this.offsetYCurr = 0.22;
+    this.scaleCurr = 0.48;
     this.pointerX = 0;
     this.pointerY = 0;
     this.pointerSmoothX = 0;
@@ -856,10 +856,21 @@ export class ParticleEngine {
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     const portrait = H > W;
-    const targetOffsetY = this.expanded ? (portrait ? 0.42 : 0.34) : (portrait ? 0.28 : 0.22);
-    const targetScale = this.expanded ? (portrait ? 0.72 : 0.76) : (portrait ? 0.85 : 0.90);
-    this.offsetYCurr = lerp(this.offsetYCurr, targetOffsetY, 0.09);
-    this.scaleCurr = lerp(this.scaleCurr, targetScale, 0.09);
+    const aspect = W / Math.max(1, H);
+    const fovRad = (34 * Math.PI) / 180;
+    const dist = portrait ? 4.35 : 3.25;
+    const halfH = dist * Math.tan(fovRad * 0.5);
+    const halfW = halfH * aspect;
+
+    // Keep the 3D photo floating crisply in the middle-upper canvas with generous dark framing
+    const targetOffsetY = portrait
+      ? halfH * 0.16
+      : halfH * (this.expanded ? 0.30 : 0.20);
+    const targetScale = portrait
+      ? Math.min(halfW * 0.58, halfH * 0.38)
+      : Math.min(halfW * 0.38, halfH * (this.expanded ? 0.44 : 0.52));
+    this.offsetYCurr = lerp(this.offsetYCurr, targetOffsetY, 0.11);
+    this.scaleCurr = lerp(this.scaleCurr, targetScale, 0.11);
 
     this.pointerSmoothX = lerp(this.pointerSmoothX, this.pointerX, 0.06);
     this.pointerSmoothY = lerp(this.pointerSmoothY, this.pointerY, 0.06);
@@ -878,13 +889,12 @@ export class ParticleEngine {
     const totalYaw = autoYaw + this.orbitYaw + this.pointerSmoothX * 0.22;
     const totalPitch = clamp(autoPitch + this.orbitPitch - this.pointerSmoothY * 0.12, -0.62, 0.62);
 
-    const dist = portrait ? 3.50 : 2.90;
     const cp = Math.cos(totalPitch);
     const ex = Math.sin(totalYaw) * cp * dist;
     const ey = Math.sin(totalPitch) * dist;
     const ez = Math.cos(totalYaw) * cp * dist;
 
-    const proj = mat4Persp((34 * Math.PI) / 180, W / Math.max(1, H), 0.1, 20.0);
+    const proj = mat4Persp(fovRad, aspect, 0.1, 20.0);
     const view = mat4LookAt(ex, ey, ez, 0, this.offsetYCurr * 0.25, 0);
     const vp = mat4Mul(proj, view);
 
@@ -906,8 +916,8 @@ export class ParticleEngine {
     gl.uniform1f(this.U.uTime, nowSec);
     gl.uniform1f(this.U.uSeed, this.morphSeed);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    gl.uniform1f(this.U.uPointBase, (portrait ? 2.55 : 2.75) * dpr);
-    gl.uniform1f(this.U.uGain, 1.08);
+    gl.uniform1f(this.U.uPointBase, (portrait ? 1.65 : 1.95) * dpr);
+    gl.uniform1f(this.U.uGain, portrait ? 0.96 : 0.98);
     gl.uniform1f(this.U.uDepth, lerp(0.18, 1.55, this.relief));
     gl.uniform1f(this.U.uDist, dist);
     gl.uniform1f(this.U.uScale, this.scaleCurr);

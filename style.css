@@ -1195,9 +1195,11 @@ code {
   .timeline-stage {
     left: 10px;
     right: 10px;
-    height: 38%;
+    height: 29%;
+    min-height: 165px;
   }
-  .timeline-stage.expanded { height: 50%; }
+  .timeline-stage.expanded { height: 29%; }
+  .pill-strip { display: none; }
   .moment-meta { top: max(14px, env(safe-area-inset-top)); right: 14px; }
   .chapter-row { grid-template-columns: 1fr 68px 68px 30px; }
 }

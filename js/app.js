@@ -86,7 +86,9 @@ function wakeHud() {
 }
 
 function setTimelineExpanded(exp) {
-  app.expanded = !!exp;
+  // Never grow/shift the timeline on phones while scrubbing
+  const allowExpand = window.innerWidth > 760;
+  app.expanded = allowExpand && !!exp;
   $("timelineStage").classList.toggle("expanded", app.expanded);
   particles.setExpanded(app.expanded);
 }
