@@ -1,0 +1,10 @@
+{
+  "name": "ARCHIVAL — Life Timeline",
+  "short_name": "ARCHIVAL",
+  "description": "Turn your Google Photos into a private, interactive 3D particle timeline of the people in your life.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "background_color": "#050506",
+  "theme_color": "#050506",
+  "orientation": "any"
+}

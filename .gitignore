@@ -1,0 +1,21 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# Never commit personal photos, media, or local secrets
+photos/
+takeout/
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+*.mp4
+*.mov
+*.mp3
+*.m4a
+*.wav
+.env
+.env.*

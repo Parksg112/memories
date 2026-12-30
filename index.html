@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ARCHIVAL" />
+  <meta name="theme-color" content="#050506" />
+  <meta name="description" content="Turn your Google Photos into a private, interactive 3D timeline of the people in your life. Runs 100% locally in your browser." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>ARCHIVAL — Your Life in People &amp; Memories</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Full-viewport 3D WebGL2 Particle Photo Stage -->
+  <div id="stage">
+    <canvas id="glCanvas"></canvas>
+
+    <!-- Hidden-until-active Top-Left Minimal Settings Pill -->
+    <div id="topLeftHud" class="hud-fade">
+      <button id="settingsBtn" class="pill-btn" type="button" aria-label="Open Settings">
+        <span class="dot"></span>SETTINGS
+      </button>
+      <span id="demoTag" class="demo-pill" hidden>DEMO TIMELINE</span>
+    </div>
+
+    <!-- Top-Right Editorial Year / Person Readout -->
+    <div id="momentMeta" class="moment-meta">
+      <div id="mmKicker" class="mm-kicker">ARCHIVAL</div>
+      <div id="mmYear" class="mm-year">2026</div>
+      <div id="mmWho" class="mm-who">YOUR TIMELINE</div>
+      <div id="mmDate" class="mm-date"></div>
+    </div>
+
+    <!-- Bottom Borderless Horizontal People-Presence Wave -->
+    <section id="timelineStage" class="timeline-stage" aria-label="Life Timeline">
+      <div id="pillStrip" class="pill-strip" aria-label="People in timeline"></div>
+      <div class="wave-wrap">
+        <canvas id="waveCanvas"></canvas>
+      </div>
+      <div id="yearAxis" class="year-axis"></div>
+    </section>
+
+    <!-- Floating Settings Drawer -->
+    <aside id="menuDrawer" class="drawer" hidden aria-label="Settings Menu">
+      <div class="drawer-head">
+        <div class="drawer-brand">A R C H I V A L <span class="ver">V3</span></div>
+        <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">YOUR PHOTOS</div>
+        <button id="openImportBtn" class="drawer-btn primary" type="button">
+          <span>+ Add Your Photos</span>
+          <span class="tag" id="photoCountTag">0</span>
+        </button>
+        <button id="openPeopleBtn" class="drawer-btn" type="button">
+          <span>Name People &amp; Pets</span>
+          <span class="tag" id="peopleCountTag">0</span>
+        </button>
+        <button id="openChaptersBtn" class="drawer-btn" type="button">
+          <span>Edit Life Chapters</span>
+          <span class="tag">ERAS</span>
+        </button>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">TIMELINE VIEW</div>
+        <div class="drawer-row">
+          <span>Auto-Glide</span>
+          <button id="glideToggleBtn" class="toggle-chip on" type="button">ON</button>
+        </div>
+        <div class="drawer-row">
+          <span>Glide Pace</span>
+          <div class="seg-group" id="paceGroup">
+            <button type="button" class="seg-btn" data-pace="35">FAST</button>
+            <button type="button" class="seg-btn active" data-pace="110">CALM</button>
+            <button type="button" class="seg-btn" data-pace="260">FRAME</button>
+          </div>
+        </div>
+        <div class="drawer-row">
+          <span>Show All Names</span>
+          <button id="showAllNamesBtn" class="toggle-chip" type="button">OFF</button>
+        </div>
+        <div class="drawer-row">
+          <span>3D Depth Relief</span>
+          <input id="reliefSlider" type="range" min="10" max="100" value="72" class="mini-slider" />
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-label">SOUND &amp; SHARE</div>
+        <div class="drawer-row">
+          <span>Ambient Music</span>
+          <button id="musicToggleBtn" class="toggle-chip" type="button">OFF</button>
+        </div>
+        <label class="drawer-btn file-label">
+          <span>Load Custom Soundtrack (.mp3 / .m4a)</span>
+          <span class="tag" id="trackNameTag">SYNTH</span>
+          <input id="audioFileInput" type="file" accept="audio/*" hidden />
+        </label>
+        <button id="exportStoryBtn" class="drawer-btn accent" type="button">
+          <span>Save 9:16 Timeline Image (Stories)</span>
+          <span class="tag">PNG</span>
+        </button>
+        <button id="fullscreenBtn" class="drawer-btn" type="button">
+          <span>Enter Full Screen</span>
+          <span class="tag">⛶</span>
+        </button>
+      </div>
+
+      <div class="drawer-foot">
+        <span class="privacy-note">100% private · Photos stay on your device</span>
+        <button id="resetDataBtn" class="text-danger-btn" type="button">Reset</button>
+      </div>
+    </aside>
+
+    <!-- First-Run Welcome — Ultra-Simple, Zero Developer Jargon -->
+    <div id="welcomeOverlay" class="welcome-overlay">
+      <div class="welcome-card simple">
+        <div class="welcome-eyebrow">A R C H I V A L</div>
+        <h1 class="welcome-title">Turn your photos into a timeline of your life.</h1>
+        <p class="welcome-sub">
+          Each glowing wave traces how often the people in your life appear across the years — rendered as living 3D light particles.
+        </p>
+
+        <div class="privacy-banner">
+          <span class="lock-dot"></span>
+          <span><strong>100% Private.</strong> Runs locally in your browser — your photos never leave your device.</span>
+        </div>
+
+        <div class="welcome-simple-actions">
+          <button id="welcomeAddPhotosBtn" class="hero-cta primary" type="button">
+            <span>✦ Add Your Photos</span>
+            <span class="hero-sub">Camera roll, photo folder, or Google Takeout</span>
+          </button>
+
+          <button id="welcomeGPhotosBtn" class="hero-cta" type="button" hidden>
+            <span>Connect Google Photos ↗</span>
+            <span class="hero-sub">Sign in and pick albums directly</span>
+          </button>
+
+          <button id="welcomeDemoBtn" class="hero-cta subtle" type="button">
+            <span>Explore Live Demo →</span>
+            <span class="hero-sub">Try the interactive timeline first</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Single-Screen Ultra-Simple Add Photos Modal (Zero Setup Forms!) -->
+    <div id="importModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Add Your Photos">
+      <div class="modal-box simple-import">
+        <div class="modal-head">
+          <div>
+            <div class="modal-kicker">100% PRIVATE · STAYS ON YOUR DEVICE</div>
+            <h2 class="modal-title">Add Your Photos</h2>
+          </div>
+          <button id="importCloseBtn" class="icon-btn" type="button">✕</button>
+        </div>
+
+        <div id="dropZone" class="drop-zone">
+          <div class="dz-icon">✦</div>
+          <div class="dz-title">Drop a folder here, or pick your photos</div>
+          <div class="dz-sub">Works with iPhone/Android Camera Roll, Mac/PC folders, and Google Takeout exports.</div>
+          <div class="dz-btns">
+            <label class="pill-action primary large">
+              Select Photos
+              <input id="filesInput" type="file" accept="image/*,.json" multiple hidden />
+            </label>
+            <label class="pill-action large">
+              Choose Folder
+              <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="import-opts">
+          <label class="check-row">
+            <input id="filterScreenshotsChk" type="checkbox" checked />
+            <span>Automatically skip screenshots &amp; documents</span>
+          </label>
+          <label class="check-row">
+            <input id="folderAsWaveChk" type="checkbox" checked />
+            <span>Use named album/person folders as timeline waves</span>
+          </label>
+        </div>
+
+        <!-- Only appears automatically if site owner configures GOOGLE_CLIENT_ID in config.js -->
+        <div id="gpDirectWrap" class="gp-direct-wrap" hidden>
+          <button id="gpLaunchBtn" type="button" class="pill-action primary" style="width:100%;">Connect Google Photos Picker ↗</button>
+          <div id="gpStatusLine" class="status-line"></div>
+        </div>
+
+        <details class="help-box">
+          <summary>Using Google Photos? How to import your whole history (2 steps)</summary>
+          <ol>
+            <li>Open <a href="https://takeout.google.com/settings/takeout" target="_blank" rel="noopener">takeout.google.com ↗</a>, click <strong>Deselect all</strong>, check <strong>Google Photos</strong>, and download.</li>
+            <li>Unzip the download and drop the <code>Google Photos</code> folder into the box above (keep the <code>.json</code> files inside for exact dates).</li>
+          </ol>
+        </details>
+
+        <!-- Live Import Progress -->
+        <div id="importProgressWrap" class="progress-wrap" hidden>
+          <div class="progress-head">
+            <span id="importProgressText">Reading photo dates…</span>
+            <span id="importProgressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="importProgressFill" class="progress-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating 1-Tap Nudge Pill After Import When No People Are Named Yet -->
+    <button id="scanNudgeBtn" class="nudge-pill" type="button" hidden>
+      ✦ Find &amp; Name People in Your Photos
+    </button>
+
+    <!-- People & On-Device Face Clustering Modal ("Who is this?") -->
+    <div id="peopleModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="People and Face Clustering">
+      <div class="modal-box wide">
+        <div class="modal-head">
+          <div>
+            <div class="modal-kicker">ON-DEVICE AI · ZERO UPLOADS</div>
+            <h2 class="modal-title">People &amp; Pets on Your Timeline</h2>
+          </div>
+          <button id="peopleCloseBtn" class="icon-btn" type="button">✕</button>
+        </div>
+
+        <div class="people-toolbar">
+          <button id="runFaceScanBtn" type="button" class="pill-action primary">✦ Scan Faces On-Device</button>
+          <button id="cancelFaceScanBtn" type="button" class="pill-action" hidden>Stop Scan</button>
+          <button id="addManualPersonBtn" type="button" class="pill-action">+ Add Person / Pet Wave</button>
+        </div>
+
+        <div id="faceProgressWrap" class="progress-wrap" hidden>
+          <div class="progress-head">
+            <span id="faceProgressText">Loading on-device face model…</span>
+            <span id="faceProgressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="faceProgressFill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <div id="peopleHint" class="modal-desc">
+          Name detected face groups (or add someone manually) to draw their glowing colored wave across your timeline. Toggle <strong>Hard Stop</strong> for a pet or chapter that ended cleanly.
+        </div>
+
+        <div id="peopleGrid" class="people-grid"></div>
+
+        <!-- Quick Photo Tagging Drawer inside People Modal -->
+        <div id="tagPickerSection" class="tag-picker" hidden>
+          <div class="tp-head">
+            <div>
+              <span class="modal-kicker">SELECT PHOTOS FOR</span>
+              <strong id="tpPersonName" class="tp-name"></strong>
+            </div>
+            <button id="tpDoneBtn" type="button" class="pill-action primary">Done Tagging</button>
+          </div>
+          <div id="tpGrid" class="tp-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Customizable Life Chapters Modal -->
+    <div id="chaptersModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Edit Life Chapters">
+      <div class="modal-box">
+        <div class="modal-head">
+          <div>
+            <div class="modal-kicker">CUSTOMIZE ERAS</div>
+            <h2 class="modal-title">Your Life Chapters</h2>
+          </div>
+          <button id="chaptersCloseBtn" class="icon-btn" type="button">✕</button>
+        </div>
+        <p class="modal-desc">Label the seasons of your life (e.g. Childhood, High School, College, Marriage, New York). These appear subtly above your timeline waves.</p>
+        <div id="chaptersList" class="chapters-list"></div>
+        <div class="chapters-actions">
+          <button id="addChapterBtn" type="button" class="pill-action">+ Add Chapter</button>
+          <button id="saveChaptersBtn" type="button" class="pill-action primary">Save Chapters</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast" hidden></div>
+  </div>
+
+  <!-- Scripts (pure ES modules / vanilla JS — zero build step required!) -->
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
