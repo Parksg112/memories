@@ -3,7 +3,8 @@
 // ============================================================================
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-const IMAGE_RE = /\.(jpe?g|png|webp|avif|gif)$/i;
+const IMAGE_RE = /\.(jpe?g|png|webp|avif|gif|heic|heif)$/i;
+const HEIC_RE = /\.(heic|heif)$/i;
 const GENERIC_FOLDERS = new Set([
   "google photos", "takeout", "photos", "pictures", "camera", "dcim", "100apple",
   "archive", "trash", "bin", "print", "downloads", "desktop", "untitled", "all photos"
@@ -32,38 +33,36 @@ export function isLikelyScreenshot(filename, width = 0, height = 0) {
   return false;
 }
 
-// Pure-JS binary JPEG EXIF DateTimeOriginal & GPS parser (reads first 128 KB only — ultra fast!)
+// Pure-JS binary EXIF DateTimeOriginal & GPS parser (supports BOTH JPEG and iPhone HEIC/HEIF!)
 export async function parseExifFromFile(file) {
   try {
-    const slice = file.slice(0, 131072);
+    const slice = file.slice(0, 262144);
     const buf = await slice.arrayBuffer();
     const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
     const len = view.byteLength;
-    if (len < 16 || view.getUint16(0, false) !== 0xffd8) {
+    if (len < 16) {
       return { date: null, lat: null, lon: null };
     }
 
-    let offset = 2;
+    // Locate TIFF header after "Exif" (handles both JPEG APP1 and Apple HEIC ISOBMFF Exif box!)
     let tiffStart = -1;
-    while (offset + 4 < len) {
-      const marker = view.getUint16(offset, false);
-      offset += 2;
-      if (marker === 0xffe1) {
-        const segLen = view.getUint16(offset, false);
-        if (
-          offset + 8 < len &&
-          view.getUint32(offset + 2, false) === 0x45786966 &&
-          view.getUint16(offset + 6, false) === 0x0000
-        ) {
-          tiffStart = offset + 8;
-          break;
+    for (let i = 0; i < len - 16 && tiffStart < 0; i++) {
+      if (
+        bytes[i] === 0x45 && bytes[i + 1] === 0x78 &&
+        bytes[i + 2] === 0x69 && bytes[i + 3] === 0x66
+      ) {
+        for (let off = 4; off <= 12; off++) {
+          const cand = i + off;
+          if (cand + 4 < len) {
+            const b0 = bytes[cand], b1 = bytes[cand + 1];
+            if ((b0 === 0x49 && b1 === 0x49 && view.getUint16(cand + 2, true) === 0x002a) ||
+                (b0 === 0x4d && b1 === 0x4d && view.getUint16(cand + 2, false) === 0x002a)) {
+              tiffStart = cand;
+              break;
+            }
+          }
         }
-        offset += segLen;
-      } else if ((marker & 0xff00) !== 0xff00) {
-        break;
-      } else {
-        if (offset + 2 > len) break;
-        offset += view.getUint16(offset, false);
       }
     }
 
@@ -238,26 +237,64 @@ function extractFolderTag(relPath) {
   return parent.toUpperCase().slice(0, 24);
 }
 
-// Create lightweight crisp preview & thumbnail blobs with proper EXIF orientation
+// Lazy on-demand HEIC converter for Chrome/Windows (Safari decodes HEIC natively!)
+let heicLibPromise = null;
+function loadHeic2Any() {
+  if (window.heic2any) return Promise.resolve(window.heic2any);
+  if (heicLibPromise) return heicLibPromise;
+  heicLibPromise = new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";
+    s.async = true;
+    s.onload = () => resolve(window.heic2any || null);
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+  });
+  return heicLibPromise;
+}
+
+// Create lightweight crisp preview & thumbnail blobs with proper EXIF orientation (including iPhone HEIC!)
 export async function buildImageBlobs(blobOrFile, maxPreview = 680, maxThumb = 160) {
+  let workingBlob = blobOrFile;
   let bmp = null;
-  try {
-    bmp = await createImageBitmap(blobOrFile, { imageOrientation: "from-image" });
-  } catch {
+
+  const tryDecode = async (blob) => {
     try {
-      const url = URL.createObjectURL(blobOrFile);
-      const img = await new Promise((res, rej) => {
-        const im = new Image();
-        im.onload = () => res(im);
-        im.onerror = rej;
-        im.src = url;
-      });
-      URL.revokeObjectURL(url);
-      bmp = img;
+      return await createImageBitmap(blob, { imageOrientation: "from-image" });
     } catch {
-      return null;
+      try {
+        const url = URL.createObjectURL(blob);
+        const img = await new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = url;
+        });
+        URL.revokeObjectURL(url);
+        return img;
+      } catch {
+        return null;
+      }
+    }
+  };
+
+  bmp = await tryDecode(workingBlob);
+
+  // If Chrome/Firefox cannot natively decode an iPhone HEIC file, convert on-device via heic2any!
+  if (!bmp && ((blobOrFile.name && HEIC_RE.test(blobOrFile.name)) || /heic|heif/i.test(blobOrFile.type || ""))) {
+    const heic2any = await loadHeic2Any();
+    if (heic2any) {
+      try {
+        const converted = await heic2any({ blob: blobOrFile, toType: "image/jpeg", quality: 0.82 });
+        workingBlob = Array.isArray(converted) ? converted[0] : converted;
+        bmp = await tryDecode(workingBlob);
+      } catch {
+        bmp = null;
+      }
     }
   }
+
+  if (!bmp) return null;
 
   const nw = bmp.width || bmp.naturalWidth || 0;
   const nh = bmp.height || bmp.naturalHeight || 0;
@@ -342,8 +379,8 @@ export async function importLocalFileEntries(entries, options = {}, onProgress =
 
   const cleanEntries = entries.filter(({ file }) => file && !file.name.startsWith(".") && !file.name.startsWith("._"));
   const jsonItems = cleanEntries.filter(({ file }) => /\.json$/i.test(file.name));
-  const imageItems = cleanEntries.filter(({ file }) => IMAGE_RE.test(file.name));
-  const heicSkipped = cleanEntries.filter(({ file }) => /\.(heic|heif)$/i.test(file.name)).length;
+  const imageItems = cleanEntries.filter(({ file }) => IMAGE_RE.test(file.name) || /^image\//i.test(file.type || ""));
+  const heicSkipped = 0;
 
   const sidecarMap = jsonItems.length ? await buildTakeoutSidecarMap(jsonItems, onProgress) : new Map();
 

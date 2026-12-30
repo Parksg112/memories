@@ -167,15 +167,15 @@
         <div id="dropZone" class="drop-zone">
           <div class="dz-icon">✦</div>
           <div class="dz-title">Drop a folder here, or pick your photos</div>
-          <div class="dz-sub">Works with iPhone/Android Camera Roll, Mac/PC folders, and Google Takeout exports.</div>
+          <div class="dz-sub">Supports JPG, PNG, WebP, and iPhone HEIC photos. Use <strong>Choose Folder</strong> for a whole folder at once, or hold ⌘ / Shift in <strong>Select Photos</strong>.</div>
           <div class="dz-btns">
             <label class="pill-action primary large">
-              Select Photos
-              <input id="filesInput" type="file" accept="image/*,.json" multiple hidden />
+              Choose Folder
+              <input id="folderInput" class="sr-only" type="file" webkitdirectory directory multiple />
             </label>
             <label class="pill-action large">
-              Choose Folder
-              <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
+              Select Photos
+              <input id="filesInput" class="sr-only" type="file" accept="image/*" multiple />
             </label>
           </div>
         </div>
