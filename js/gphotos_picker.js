@@ -9,6 +9,7 @@ import { buildImageBlobs, formatDateLabel, isLikelyScreenshot } from "./importer
 const PICKER_SCOPE = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
 let gisLoadPromise = null;
 let accessToken = "";
+let tokenExpiresAt = 0;
 
 export function preloadGisScript() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
@@ -45,9 +46,13 @@ export function clearGoogleToken() {
     try { window.google.accounts.oauth2.revoke(accessToken); } catch {}
   }
   accessToken = "";
+  tokenExpiresAt = 0;
 }
 
 async function requestAccessToken(clientId) {
+  if (accessToken && Date.now() < tokenExpiresAt - 60000) {
+    return accessToken;
+  }
   await preloadGisScript();
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
@@ -56,6 +61,7 @@ async function requestAccessToken(clientId) {
       callback: (resp) => {
         if (resp && resp.access_token) {
           accessToken = resp.access_token;
+          tokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
           resolve(accessToken);
         } else {
           reject(new Error(resp?.error_description || resp?.error || "Google sign-in was cancelled."));
@@ -65,7 +71,7 @@ async function requestAccessToken(clientId) {
         reject(new Error(err?.message || "Google sign-in popup was closed or blocked."));
       }
     });
-    client.requestAccessToken({ prompt: accessToken ? "" : "consent" });
+    client.requestAccessToken({ prompt: "consent" });
   });
 }
 
@@ -121,13 +127,19 @@ export async function runGooglePhotosPickerFlow(
   }
 
   const sessionId = session.id;
-  // Always use Google's exact returned pickerUri untouched (appending /autoclose breaks some picker URLs & mobile tabs!)
+  // Always use Google's exact returned pickerUri untouched
   const pickerUri = session.pickerUri;
   if (!sessionId || !pickerUri) {
     throw new Error("Google Photos Picker did not return a valid session.");
   }
 
-  const popup = window.open(pickerUri, "archival_gphotos_picker", "width=980,height=760");
+  // On mobile (iOS Safari/Chrome), async window.open() opens a blank `about:blank` tab!
+  // Instead, present a real clickable <a href> button so the user opens Google Photos via a direct tap.
+  const isTouchMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "") || window.innerWidth < 760;
+  let popup = null;
+  if (!isTouchMobile) {
+    popup = window.open(pickerUri, "_blank");
+  }
 
   if (onPickerReady) {
     onPickerReady(pickerUri, !!popup);
@@ -135,28 +147,47 @@ export async function runGooglePhotosPickerFlow(
   if (onStatus) {
     onStatus(
       popup
-        ? "Select your photos in Google Photos and tap Done — this page updates automatically."
-        : "Tap the button below to open Google Photos, select your photos, and come back here."
+        ? "Select your photos in the Google Photos tab and tap Done — this page updates automatically."
+        : "Tap 'Open Google Photos Picker' below, select your photos, tap Done, then return to this tab."
     );
   }
 
-  // Poll until user finishes selecting photos in Google's Picker
+  // Poll until user finishes selecting photos in Google's Picker (also re-check immediately on tab return!)
   let ready = false;
   const pollDelayMs = 2000;
-  for (let attempt = 0; attempt < 300; attempt++) {
-    if (signal?.aborted) break;
-    await new Promise((r) => setTimeout(r, pollDelayMs));
-    if (signal?.aborted) break;
-    const st = await apiJson(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`);
-    if (st.mediaItemsSet) {
-      ready = true;
-      break;
+  let wakeResolve = null;
+  const wakePoll = () => {
+    if (!document.hidden && wakeResolve) {
+      const fn = wakeResolve;
+      wakeResolve = null;
+      fn();
     }
-    if (popup && popup.closed && attempt > 2) {
-      const finalSt = await apiJson(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`);
-      if (finalSt.mediaItemsSet) ready = true;
-      break;
+  };
+  document.addEventListener("visibilitychange", wakePoll);
+  window.addEventListener("focus", wakePoll);
+
+  try {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      if (signal?.aborted) break;
+      await new Promise((r) => {
+        const tm = setTimeout(() => { wakeResolve = null; r(); }, pollDelayMs);
+        wakeResolve = () => { clearTimeout(tm); r(); };
+      });
+      if (signal?.aborted) break;
+      const st = await apiJson(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`);
+      if (st.mediaItemsSet) {
+        ready = true;
+        break;
+      }
+      if (popup && popup.closed && attempt > 2) {
+        const finalSt = await apiJson(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`);
+        if (finalSt.mediaItemsSet) ready = true;
+        break;
+      }
     }
+  } finally {
+    document.removeEventListener("visibilitychange", wakePoll);
+    window.removeEventListener("focus", wakePoll);
   }
 
   if (popup && !popup.closed) {

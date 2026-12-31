@@ -344,9 +344,9 @@ export class ParticleEngine {
       float sz = uPointBase * (0.64 + 0.94 * r4) * persp * mix(0.84, 1.22, nearRaw) * (1.0 + 0.22 * air);
       float fade = min(1.0, sz / 1.05);
 
-      gl_PointSize = clamp(sz, 1.1, 14.0);
+      gl_PointSize = clamp(sz, 1.15, 15.0);
       gl_Position = cp;
-      float base = uGain * fade * fade * edgeFade * mix(0.58, 0.96, nearRaw) * (1.0 - 0.22 * air);
+      float base = uGain * fade * fade * edgeFade * mix(0.66, 1.08, nearRaw) * (1.0 - 0.20 * air);
       vCol = col * base;
     }`;
 
@@ -582,8 +582,8 @@ export class ParticleEngine {
       pos[base] = gx; pos[base + 1] = gy; pos[base + 2] = gz; pos[base + 3] = fray;
       const r = rgba[4 * idx] / 255, g = rgba[4 * idx + 1] / 255, b = rgba[4 * idx + 2] / 255;
       const mx = Math.max(r, g, b, 1 / 255);
-      // Gentle shadow lift without blowing out bright highlights or skin tones
-      const boost = 1 + 0.14 * (Math.min(1 / (0.24 + 0.76 * l), 1 / mx) - 1);
+      // Balanced midtone & shadow lift: clear, vivid faces without clipping bright highlights to white
+      const boost = 1 + 0.24 * (Math.min(1 / (0.20 + 0.80 * l), 1 / mx) - 1);
       col[base] = Math.min(255, Math.round(255 * r * boost));
       col[base + 1] = Math.min(255, Math.round(255 * g * boost));
       col[base + 2] = Math.min(255, Math.round(255 * b * boost));
@@ -917,12 +917,12 @@ export class ParticleEngine {
     gl.uniform1f(this.U.uTime, nowSec);
     gl.uniform1f(this.U.uSeed, this.morphSeed);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const ptBase = (portrait ? 1.48 : 1.72) * dpr;
-    // Coverage-compensated exposure (matches V2's anti-blowout balance so faces & skies keep natural color!)
+    const ptBase = (portrait ? 1.62 : 1.85) * dpr;
+    // Goldilocks exposure: vivid & clearly readable without blowing highlights to white
     const photoPxSpan = (this.scaleCurr / Math.max(0.2, halfH)) * H;
     const areaPx = Math.max(12000, photoPxSpan * photoPxSpan * 0.62);
     const cov = (this.PARTICLE_N * (0.34 * ptBase * ptBase)) / areaPx;
-    const balancedGain = clamp(0.46 / (cov + 0.24), 0.24, 0.56);
+    const balancedGain = clamp(1.32 / (cov + 0.62), 0.64, 0.80);
     gl.uniform1f(this.U.uPointBase, ptBase);
     gl.uniform1f(this.U.uGain, balancedGain);
     gl.uniform1f(this.U.uDepth, lerp(0.18, 1.55, this.relief));
