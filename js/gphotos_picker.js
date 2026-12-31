@@ -100,19 +100,33 @@ export async function runGooglePhotosPickerFlow(
   if (signal?.aborted) throw new Error("Cancelled.");
 
   if (onStatus) onStatus("Creating your private Google Photos session…");
-  const session = await apiJson("https://photospicker.googleapis.com/v1/sessions", {
-    method: "POST",
-    body: JSON.stringify({})
-  });
+  let session;
+  try {
+    session = await apiJson("https://photospicker.googleapis.com/v1/sessions", {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+  } catch (err) {
+    // If cached token expired (401), re-authenticate cleanly once
+    if (String(err.message || "").includes("(401)")) {
+      accessToken = "";
+      await requestAccessToken(clientId);
+      session = await apiJson("https://photospicker.googleapis.com/v1/sessions", {
+        method: "POST",
+        body: JSON.stringify({})
+      });
+    } else {
+      throw err;
+    }
+  }
 
   const sessionId = session.id;
-  const rawPickerUri = session.pickerUri;
-  if (!sessionId || !rawPickerUri) {
+  // Always use Google's exact returned pickerUri untouched (appending /autoclose breaks some picker URLs & mobile tabs!)
+  const pickerUri = session.pickerUri;
+  if (!sessionId || !pickerUri) {
     throw new Error("Google Photos Picker did not return a valid session.");
   }
 
-  // `/autoclose` closes Google's picker tab automatically on desktop when Done is clicked
-  const pickerUri = rawPickerUri.endsWith("/autoclose") ? rawPickerUri : `${rawPickerUri}/autoclose`;
   const popup = window.open(pickerUri, "archival_gphotos_picker", "width=980,height=760");
 
   if (onPickerReady) {
