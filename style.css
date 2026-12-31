@@ -1014,6 +1014,109 @@ code {
   transition: width 0.16s ease;
 }
 
+/* Dedicated Full-Screen Photo Loading Overlay */
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 5, 6, 0.86);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.loading-card {
+  width: min(420px, 100%);
+  padding: 32px 26px;
+  border-radius: 22px;
+  background: rgba(14, 15, 22, 0.96);
+  border: 1px solid rgba(255, 233, 196, 0.24);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.78);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.loading-spark {
+  font-size: 24px;
+  color: var(--accent);
+  text-shadow: 0 0 22px rgba(255, 233, 196, 0.65);
+  animation: sparkPulse 1.8s ease-in-out infinite;
+}
+@keyframes sparkPulse {
+  0%, 100% { transform: scale(1); opacity: 0.78; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+.loading-kicker {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  color: var(--faint);
+}
+.loading-title {
+  font-size: 20px;
+  font-weight: 300;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.loading-bar-head {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.loading-track {
+  position: relative;
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.loading-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold), var(--accent), var(--rose));
+  box-shadow: 0 0 18px rgba(255, 233, 196, 0.55);
+  transition: width 0.22s ease;
+}
+.loading-fill.indeterminate {
+  position: absolute;
+  width: 42% !important;
+  animation: barGlide 1.25s ease-in-out infinite;
+}
+@keyframes barGlide {
+  0% { left: -45%; }
+  100% { left: 105%; }
+}
+.loading-sub {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.loading-cancel-btn {
+  margin-top: 4px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: transparent;
+  color: var(--dim);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.loading-cancel-btn:hover { color: var(--ink); border-color: rgba(255, 255, 255, 0.32); }
+
 /* People & Face Clustering Grid */
 .people-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .people-grid {

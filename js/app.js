@@ -20,7 +20,6 @@ import {
   runGooglePhotosPickerFlow
 } from "./gphotos_picker.js";
 import { scanAndClusterFaces } from "./face_engine.js";
-import { buildDemoDataset } from "./sample_data.js";
 import { ParticleEngine } from "./particles.js";
 import {
   buildDefaultChapters,
@@ -40,6 +39,9 @@ const app = {
   chapters: [],
   settings: {},
   isDemo: false,
+  isImporting: false,
+  pickingFiles: false,
+  pickerFocusTimer: null,
   model: null,
 
   playX: 0.08,
@@ -97,12 +99,14 @@ function setTimelineExpanded(exp) {
 // Rebuild Timeline Model, Person Chips, & Year Axis
 // ---------------------------------------------------------------------------
 function rebuildModel(keepPlayX = true) {
-  app.model = buildTimelineModel(app.photos, app.people, app.chapters);
+  const hasPhotos = app.photos.length > 0;
+  app.model = hasPhotos ? buildTimelineModel(app.photos, app.people, app.chapters) : null;
   $("photoCountTag").textContent = String(app.photos.length);
   $("peopleCountTag").textContent = String(app.people.length);
-  $("demoTag").hidden = !app.isDemo;
+  $("momentMeta").hidden = !hasPhotos;
+  $("timelineStage").hidden = !hasPhotos;
   const nudge = $("scanNudgeBtn");
-  if (nudge) nudge.hidden = app.isDemo || !app.photos.length || app.people.length > 0;
+  if (nudge) nudge.hidden = !hasPhotos || app.people.length > 0;
 
   if (!app.model) return;
   if (!app.chapters || !app.chapters.length) {
@@ -349,28 +353,50 @@ function setupScrubbing() {
 }
 
 // ---------------------------------------------------------------------------
-// Import Pipeline (Local Folder / Takeout / Multi-Photo / Google Photos Picker)
+// Import Pipeline (Photo Library / Drag-Drop / Google Photos Picker)
 // ---------------------------------------------------------------------------
-function setImportProgress(pct, text) {
-  const wrap = $("importProgressWrap");
-  wrap.hidden = false;
+function showLoadingOverlay({ title = "Loading your photos…", text = "Reading photos…", pct = 0, indeterminate = false, showCancel = false } = {}) {
+  $("welcomeOverlay").hidden = true;
+  $("importModal").hidden = true;
+  $("menuDrawer").hidden = true;
+  $("loadingOverlay").hidden = false;
+  $("loadingTitle").textContent = title;
   $("importProgressText").textContent = text;
-  $("importProgressPct").textContent = `${Math.round(pct)}%`;
-  $("importProgressFill").style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  const fill = $("importProgressFill");
+  if (indeterminate) {
+    fill.classList.add("indeterminate");
+    $("importProgressPct").textContent = "";
+  } else {
+    fill.classList.remove("indeterminate");
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    fill.style.width = `${clamped}%`;
+    $("importProgressPct").textContent = `${clamped}%`;
+  }
+  $("loadingCancelBtn").hidden = !showCancel;
+}
+
+function hideLoadingOverlay() {
+  $("loadingOverlay").hidden = true;
+  $("importProgressFill").classList.remove("indeterminate");
+  $("loadingCancelBtn").hidden = true;
+}
+
+function setImportProgress(pct, text) {
+  showLoadingOverlay({
+    title: pct >= 90 ? "Finishing your timeline…" : "Loading your photos…",
+    text,
+    pct,
+    indeterminate: false,
+    showCancel: false
+  });
 }
 
 async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
   if (!newPhotos || !newPhotos.length) {
+    hideLoadingOverlay();
+    if (!app.photos.length) $("welcomeOverlay").hidden = false;
     showToast("No readable photos found in that selection.", true);
     return;
-  }
-
-  // Replace demo dataset cleanly when user adds their first real photos
-  if (app.isDemo) {
-    app.photos = [];
-    app.people = [];
-    app.chapters = [];
-    app.isDemo = false;
   }
 
   // Merge deduplicated by id
@@ -378,7 +404,7 @@ async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
   for (const p of newPhotos) byId.set(p.id, p);
   app.photos = Array.from(byId.values()).sort((a, b) => a.timestamp - b.timestamp);
 
-  // Auto-register any Takeout / folder person names that have >= 2 photos
+  // Auto-register any person tags that have >= 2 photos
   const tagCounts = new Map();
   for (const p of app.photos) {
     for (const t of p.people || []) {
@@ -403,16 +429,23 @@ async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
   const years = Array.from(new Set(app.photos.map((p) => p.year))).sort((a, b) => a - b);
   if (!app.chapters.length) app.chapters = buildDefaultChapters(years);
 
+  setImportProgress(92, `Saving ${newPhotos.length.toLocaleString()} photos on your device…`);
   await Promise.all([
     savePhotos(app.photos),
     savePeople(app.people),
     saveMeta("chapters", app.chapters)
   ]);
 
+  setImportProgress(98, "Rendering your 3D timeline…");
+  rebuildModel(false);
+  await new Promise((r) => setTimeout(r, 140));
+  setImportProgress(100, "Ready!");
+  await new Promise((r) => setTimeout(r, 180));
+
+  hideLoadingOverlay();
   $("welcomeOverlay").hidden = true;
   $("importModal").hidden = true;
-  $("importProgressWrap").hidden = true;
-  rebuildModel(false);
+  wakeHud();
 
   showToast(`Loaded ${newPhotos.length.toLocaleString()} photos${summaryExtra}!`);
 
@@ -420,30 +453,41 @@ async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
   if (!app.people.length) {
     setTimeout(() => {
       openPeopleModal();
-      showToast("Tip: Click 'Scan Faces On-Device' to build colored waves for the people in your photos!");
+      showToast("Tip: Tap 'Scan Faces On-Device' to build colored waves for the people in your photos!");
     }, 650);
   }
 }
 
 async function handleLocalEntries(entries) {
-  if (!entries || !entries.length) return;
+  app.pickingFiles = false;
+  clearTimeout(app.pickerFocusTimer);
+  if (!entries || !entries.length) {
+    hideLoadingOverlay();
+    if (!app.photos.length) $("welcomeOverlay").hidden = false;
+    return;
+  }
+  app.isImporting = true;
   try {
-    setImportProgress(4, "Scanning selected files…");
+    setImportProgress(4, `Loading ${entries.length.toLocaleString()} selected photo${entries.length === 1 ? "" : "s"}…`);
+    await new Promise((r) => setTimeout(r, 0));
     const res = await importLocalFileEntries(
       entries,
       {
         filterScreenshots: $("filterScreenshotsChk").checked,
-        useFolderNames: $("folderAsWaveChk").checked
+        useFolderNames: false
       },
       (pct, txt) => setImportProgress(pct, txt)
     );
     const notes = [];
     if (res.skippedScreenshots > 0) notes.push(` · skipped ${res.skippedScreenshots} screenshots`);
-    if (res.heicSkipped > 0) notes.push(` · ${res.heicSkipped} HEIC skipped (convert or use JPG/WebP)`);
+    if (res.heicSkipped > 0) notes.push(` · ${res.heicSkipped} HEIC skipped`);
     await ingestImportedPhotos(res.photos, notes.join(""));
   } catch (err) {
-    $("importProgressWrap").hidden = true;
+    hideLoadingOverlay();
+    if (!app.photos.length) $("welcomeOverlay").hidden = false;
     showToast(err.message || "Import failed.", true);
+  } finally {
+    app.isImporting = false;
   }
 }
 
@@ -723,7 +767,8 @@ function bindEvents() {
       await ingestImportedPhotos(res.photos, " from Google Photos");
     } catch (err) {
       if ($("gpStatusLine")) $("gpStatusLine").textContent = err.message || "Cancelled.";
-      $("importProgressWrap").hidden = true;
+      hideLoadingOverlay();
+      if (!app.photos.length) $("welcomeOverlay").hidden = false;
       showToast(err.message || "Google Photos Picker cancelled", true);
     } finally {
       if ($("gpLaunchBtn")) $("gpLaunchBtn").disabled = false;
@@ -735,17 +780,15 @@ function bindEvents() {
     openImportModal();
   };
   if ($("welcomeGPhotosBtn")) $("welcomeGPhotosBtn").onclick = launchGooglePicker;
-  $("welcomeDemoBtn").onclick = () => {
-    $("welcomeOverlay").hidden = true;
-    wakeHud();
-    showToast("Exploring demo — open Settings anytime to add your own photos!");
-  };
 
   $("openImportBtn").onclick = openImportModal;
-  $("importCloseBtn").onclick = () => { $("importModal").hidden = true; };
+  $("importCloseBtn").onclick = () => {
+    $("importModal").hidden = true;
+    if (!app.photos.length && !app.isImporting) $("welcomeOverlay").hidden = false;
+  };
   if ($("scanNudgeBtn")) $("scanNudgeBtn").onclick = openPeopleModal;
 
-  // Drag & drop + Folder/File inputs
+  // Drag & drop + Photo Library picker (with instant iOS Safari pre-change loading indicator!)
   const dz = $("dropZone");
   dz.addEventListener("dragover", (ev) => { ev.preventDefault(); dz.classList.add("dragover"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
@@ -755,13 +798,52 @@ function bindEvents() {
     const entries = await collectFilesFromDrop(ev.dataTransfer);
     await handleLocalEntries(entries);
   });
-  $("folderInput").onchange = async (ev) => {
-    await handleLocalEntries(normalizeFileList(ev.target.files));
-    ev.target.value = "";
+
+  const filesInput = $("filesInput");
+  filesInput.addEventListener("click", () => {
+    app.pickingFiles = true;
+    clearTimeout(app.pickerFocusTimer);
+  });
+  filesInput.addEventListener("cancel", () => {
+    app.pickingFiles = false;
+    clearTimeout(app.pickerFocusTimer);
+    if (!app.isImporting) {
+      hideLoadingOverlay();
+      $("importModal").hidden = false;
+    }
+  });
+  const onPickerReturned = () => {
+    if (!app.pickingFiles || app.isImporting) return;
+    // On iOS Safari / Chrome, after tapping "Add" in the Camera Roll sheet, the OS can take several
+    // seconds to export HEIC files before firing `onchange`. Show the loading bar right away!
+    clearTimeout(app.pickerFocusTimer);
+    app.pickerFocusTimer = setTimeout(() => {
+      if (app.pickingFiles && !app.isImporting) {
+        showLoadingOverlay({
+          title: "Preparing your photos…",
+          text: "Importing from your photo library…",
+          indeterminate: true,
+          showCancel: true
+        });
+      }
+    }, 280);
   };
-  $("filesInput").onchange = async (ev) => {
-    await handleLocalEntries(normalizeFileList(ev.target.files));
+  window.addEventListener("focus", onPickerReturned);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) onPickerReturned();
+  });
+  $("loadingCancelBtn").onclick = () => {
+    app.pickingFiles = false;
+    clearTimeout(app.pickerFocusTimer);
+    hideLoadingOverlay();
+    if (!app.photos.length) $("importModal").hidden = false;
+  };
+  filesInput.onchange = async (ev) => {
+    app.pickingFiles = false;
+    clearTimeout(app.pickerFocusTimer);
+    const list = normalizeFileList(ev.target.files);
     ev.target.value = "";
+    await handleLocalEntries(list);
   };
 
   if ($("gpLaunchBtn")) $("gpLaunchBtn").onclick = launchGooglePicker;
@@ -871,7 +953,12 @@ function bindEvents() {
   $("resetDataBtn").onclick = async () => {
     if (!confirm("Clear your imported photos and people from this browser?")) return;
     await clearAllData();
-    loadDemoMode();
+    app.photos = [];
+    app.people = [];
+    app.chapters = [];
+    app.isolatedPerson = "";
+    app.activePhotoId = "";
+    rebuildModel(false);
     $("menuDrawer").hidden = true;
     $("welcomeOverlay").hidden = false;
     showToast("Cleared local browser data.");
@@ -879,7 +966,14 @@ function bindEvents() {
 
   // Close modals on backdrop click or Escape
   for (const id of ["importModal", "peopleModal", "chaptersModal"]) {
-    $(id).addEventListener("click", (ev) => { if (ev.target === $(id)) $(id).hidden = true; });
+    $(id).addEventListener("click", (ev) => {
+      if (ev.target === $(id)) {
+        $(id).hidden = true;
+        if (id === "importModal" && !app.photos.length && !app.isImporting) {
+          $("welcomeOverlay").hidden = false;
+        }
+      }
+    });
   }
   window.addEventListener("resize", () => {
     renderYearAxis();
@@ -890,18 +984,9 @@ function bindEvents() {
       $("peopleModal").hidden = true;
       $("chaptersModal").hidden = true;
       $("menuDrawer").hidden = true;
+      if (!app.photos.length && !app.isImporting) $("welcomeOverlay").hidden = false;
     }
   });
-}
-
-function loadDemoMode() {
-  const demo = buildDemoDataset();
-  app.photos = demo.photos;
-  app.people = demo.people;
-  app.chapters = demo.chapters;
-  app.isDemo = true;
-  app.isolatedPerson = "";
-  rebuildModel(false);
 }
 
 async function boot() {
@@ -918,8 +1003,12 @@ async function boot() {
     rebuildModel(false);
     wakeHud();
   } else {
-    // Load synthetic live demo behind the welcome card so the site glows immediately!
-    loadDemoMode();
+    // No fake demo data — keep ambient floating light particles behind the clean welcome card!
+    app.photos = [];
+    app.people = [];
+    app.chapters = [];
+    app.isDemo = false;
+    rebuildModel(false);
     $("welcomeOverlay").hidden = false;
   }
 

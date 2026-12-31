@@ -445,9 +445,10 @@ export async function importLocalFileEntries(entries, options = {}, onProgress =
       thumbBlob: null
     });
 
-    if (onProgress && i % 25 === 0) {
-      const pct = 18 + Math.round((i / Math.max(1, imageItems.length)) * 32);
-      onProgress(pct, `Reading EXIF & dates (${i + 1}/${imageItems.length})…`);
+    if (onProgress && (i % 5 === 0 || i === imageItems.length - 1)) {
+      const pct = 12 + Math.round(((i + 1) / Math.max(1, imageItems.length)) * 28);
+      onProgress(pct, `Reading photo dates (${i + 1} of ${imageItems.length})…`);
+      await new Promise((r) => setTimeout(r, 0));
     }
   }
 
@@ -473,6 +474,10 @@ export async function importLocalFileEntries(entries, options = {}, onProgress =
   for (let i = 0; i < total; i++) {
     const rec = parsed[i];
     if (previewIndices.has(i)) {
+      if (onProgress) {
+        const pct = 40 + Math.round((builtCount / Math.max(1, targetBuild)) * 48);
+        onProgress(pct, `Preparing 3D memories (${builtCount + 1} of ${targetBuild})…`);
+      }
       const blobs = await buildImageBlobs(rec.file);
       builtCount++;
       if (blobs) {
@@ -483,15 +488,15 @@ export async function importLocalFileEntries(entries, options = {}, onProgress =
         rec.previewBlob = blobs.previewBlob;
         rec.thumbBlob = blobs.thumbBlob;
       }
-      if (onProgress && builtCount % 6 === 0) {
-        const pct = 50 + Math.round((builtCount / Math.max(1, targetBuild)) * 48);
-        onProgress(pct, `Preparing 3D particle previews (${builtCount}/${targetBuild})…`);
+      if (onProgress) {
+        const pct = 40 + Math.round((builtCount / Math.max(1, targetBuild)) * 48);
+        onProgress(pct, `Preparing 3D memories (${builtCount} of ${targetBuild})…`);
       }
     }
     const { file: _drop, ...cleanRec } = rec;
     finalPhotos.push(cleanRec);
   }
 
-  if (onProgress) onProgress(100, `Imported ${finalPhotos.length} photos!`);
+  if (onProgress) onProgress(90, `Saving ${finalPhotos.length} photos to your device…`);
   return { photos: finalPhotos, skippedScreenshots, heicSkipped };
 }

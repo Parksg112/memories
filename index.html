@@ -26,11 +26,10 @@
       <button id="settingsBtn" class="pill-btn" type="button" aria-label="Open Settings">
         <span class="dot"></span>SETTINGS
       </button>
-      <span id="demoTag" class="demo-pill" hidden>DEMO TIMELINE</span>
     </div>
 
     <!-- Top-Right Editorial Year / Person Readout -->
-    <div id="momentMeta" class="moment-meta">
+    <div id="momentMeta" class="moment-meta" hidden>
       <div id="mmKicker" class="mm-kicker">ARCHIVAL</div>
       <div id="mmYear" class="mm-year">2026</div>
       <div id="mmWho" class="mm-who">YOUR TIMELINE</div>
@@ -38,7 +37,7 @@
     </div>
 
     <!-- Bottom Borderless Horizontal People-Presence Wave -->
-    <section id="timelineStage" class="timeline-stage" aria-label="Life Timeline">
+    <section id="timelineStage" class="timeline-stage" hidden aria-label="Life Timeline">
       <div id="pillStrip" class="pill-strip" aria-label="People in timeline"></div>
       <div class="wave-wrap">
         <canvas id="waveCanvas"></canvas>
@@ -137,17 +136,12 @@
         <div class="welcome-simple-actions">
           <button id="welcomeAddPhotosBtn" class="hero-cta primary" type="button">
             <span>✦ Add Your Photos</span>
-            <span class="hero-sub">Camera roll, photo folder, or Google Takeout</span>
+            <span class="hero-sub">Pick photos from your Camera Roll or photo library</span>
           </button>
 
           <button id="welcomeGPhotosBtn" class="hero-cta" type="button" hidden>
             <span>Connect Google Photos ↗</span>
             <span class="hero-sub">Sign in and pick albums directly</span>
-          </button>
-
-          <button id="welcomeDemoBtn" class="hero-cta subtle" type="button">
-            <span>Explore Live Demo →</span>
-            <span class="hero-sub">Try the interactive timeline first</span>
           </button>
         </div>
       </div>
@@ -166,15 +160,11 @@
 
         <div id="dropZone" class="drop-zone">
           <div class="dz-icon">✦</div>
-          <div class="dz-title">Drop a folder here, or pick your photos</div>
-          <div class="dz-sub">Supports JPG, PNG, WebP, and iPhone HEIC photos. Use <strong>Choose Folder</strong> for a whole folder at once, or hold ⌘ / Shift in <strong>Select Photos</strong>.</div>
+          <div class="dz-title">Choose photos from your library</div>
+          <div class="dz-sub">Select as many photos as you'd like from your Camera Roll or photo library (JPG, PNG, WebP, or iPhone HEIC).</div>
           <div class="dz-btns">
-            <label class="pill-action primary large">
-              Choose Folder
-              <input id="folderInput" class="sr-only" type="file" webkitdirectory directory multiple />
-            </label>
-            <label class="pill-action large">
-              Select Photos
+            <label id="selectPhotosLabel" class="pill-action primary large">
+              ✦ Select Photos
               <input id="filesInput" class="sr-only" type="file" accept="image/*" multiple />
             </label>
           </div>
@@ -185,10 +175,6 @@
             <input id="filterScreenshotsChk" type="checkbox" checked />
             <span>Automatically skip screenshots &amp; documents</span>
           </label>
-          <label class="check-row">
-            <input id="folderAsWaveChk" type="checkbox" checked />
-            <span>Use named album/person folders as timeline waves</span>
-          </label>
         </div>
 
         <!-- Only appears automatically if site owner configures GOOGLE_CLIENT_ID in config.js -->
@@ -196,25 +182,24 @@
           <button id="gpLaunchBtn" type="button" class="pill-action primary" style="width:100%;">Connect Google Photos Picker ↗</button>
           <div id="gpStatusLine" class="status-line"></div>
         </div>
+      </div>
+    </div>
 
-        <details class="help-box">
-          <summary>Using Google Photos? How to import your whole history (2 steps)</summary>
-          <ol>
-            <li>Open <a href="https://takeout.google.com/settings/takeout" target="_blank" rel="noopener">takeout.google.com ↗</a>, click <strong>Deselect all</strong>, check <strong>Google Photos</strong>, and download.</li>
-            <li>Unzip the download and drop the <code>Google Photos</code> folder into the box above (keep the <code>.json</code> files inside for exact dates).</li>
-          </ol>
-        </details>
-
-        <!-- Live Import Progress -->
-        <div id="importProgressWrap" class="progress-wrap" hidden>
-          <div class="progress-head">
-            <span id="importProgressText">Reading photo dates…</span>
-            <span id="importProgressPct">0%</span>
-          </div>
-          <div class="progress-track">
-            <div id="importProgressFill" class="progress-fill"></div>
-          </div>
+    <!-- Dedicated Full-Screen Photo Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay" hidden role="status" aria-live="polite">
+      <div class="loading-card">
+        <div class="loading-spark">✦</div>
+        <div class="loading-kicker">BUILDING YOUR 3D TIMELINE</div>
+        <h2 id="loadingTitle" class="loading-title">Loading your photos…</h2>
+        <div class="loading-bar-head">
+          <span id="importProgressText">Reading photo dates…</span>
+          <span id="importProgressPct">0%</span>
         </div>
+        <div class="loading-track">
+          <div id="importProgressFill" class="loading-fill"></div>
+        </div>
+        <p class="loading-sub">100% private · processed locally on your device</p>
+        <button id="loadingCancelBtn" class="loading-cancel-btn" type="button" hidden>Cancel</button>
       </div>
     </div>
 
