@@ -1118,6 +1118,67 @@ code {
 .loading-cancel-btn:hover { color: var(--ink); border-color: rgba(255, 255, 255, 0.32); }
 
 /* People & Face Clustering Grid */
+.quick-name-box { width: min(460px, 100%); }
+.quick-name-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.qn-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  background: rgba(255, 255, 255, 0.03);
+}
+.qn-avatar {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 2px solid var(--p-col, var(--accent));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--p-col, var(--accent)) 32%, transparent);
+}
+.qn-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qn-input {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+}
+.qn-input:focus { border-color: var(--p-col, var(--accent)); }
+.qn-input::placeholder { color: rgba(243, 241, 235, 0.34); font-weight: 400; }
+.qn-count {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+.quick-name-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
 .people-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .people-grid {
   display: grid;

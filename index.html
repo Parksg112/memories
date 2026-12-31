@@ -211,6 +211,25 @@
       ✦ Find &amp; Name People in Your Photos
     </button>
 
+    <!-- Ultra-Simple Post-Import "Who's in Your Photos?" Quick-Name Modal -->
+    <div id="quickNameModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Name People in Your Photos">
+      <div class="modal-box quick-name-box">
+        <div class="modal-head">
+          <div>
+            <div class="modal-kicker">AUTOMATICALLY GROUPED ON-DEVICE</div>
+            <h2 class="modal-title">Who's in your photos?</h2>
+          </div>
+          <button id="quickNameCloseBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p class="modal-desc">Type a name once and we'll label all their photos across your timeline. Leave anyone blank to skip them.</p>
+        <div id="quickNameList" class="quick-name-list"></div>
+        <div class="quick-name-actions">
+          <button id="quickNameSkipBtn" type="button" class="pill-action">Skip for now</button>
+          <button id="quickNameDoneBtn" type="button" class="pill-action primary large">✦ See My Timeline</button>
+        </div>
+      </div>
+    </div>
+
     <!-- People & On-Device Face Clustering Modal ("Who is this?") -->
     <div id="peopleModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="People and Face Clustering">
       <div class="modal-box wide">

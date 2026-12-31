@@ -58,6 +58,7 @@ const app = {
 
   faceAbort: null,
   gpAbort: null,
+  pendingFaceClusters: [],
   taggingPersonName: "",
   hudTimer: null,
   expandTimer: null
@@ -357,7 +358,7 @@ function setupScrubbing() {
 // ---------------------------------------------------------------------------
 // Import Pipeline (Photo Library / Drag-Drop / Google Photos Picker)
 // ---------------------------------------------------------------------------
-function showLoadingOverlay({ title = "Loading your photos…", text = "Reading photos…", pct = 0, indeterminate = false, showCancel = false, pickerUrl = "" } = {}) {
+function showLoadingOverlay({ title = "Loading your photos…", text = "Reading photos…", pct = 0, indeterminate = false, showCancel = false, cancelLabel = "Cancel", pickerUrl = "" } = {}) {
   $("welcomeOverlay").hidden = true;
   $("importModal").hidden = true;
   $("menuDrawer").hidden = true;
@@ -383,7 +384,9 @@ function showLoadingOverlay({ title = "Loading your photos…", text = "Reading 
       link.hidden = true;
     }
   }
-  $("loadingCancelBtn").hidden = !showCancel;
+  const cancelBtn = $("loadingCancelBtn");
+  cancelBtn.textContent = cancelLabel;
+  cancelBtn.hidden = !showCancel;
 }
 
 function hideLoadingOverlay() {
@@ -441,6 +444,43 @@ async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
   const years = Array.from(new Set(app.photos.map((p) => p.year))).sort((a, b) => a - b);
   if (!app.chapters.length) app.chapters = buildDefaultChapters(years);
 
+  // Automatically group faces on-device right inside the loading bar when no people are named yet!
+  let autoClusters = [];
+  if (!app.people.length && app.photos.length >= 2) {
+    app.faceAbort = new AbortController();
+    try {
+      const maxAuto = window.innerWidth < 760 ? 120 : 220;
+      showLoadingOverlay({
+        title: "Finding the people in your photos…",
+        text: "Starting on-device face grouping…",
+        pct: 56,
+        indeterminate: false,
+        showCancel: true,
+        cancelLabel: "Skip"
+      });
+      autoClusters = await scanAndClusterFaces(app.photos, {
+        maxPhotosToScan: maxAuto,
+        signal: app.faceAbort.signal,
+        onProgress: (fpct, ftxt) => {
+          const mapped = 56 + Math.round((fpct / 100) * 34);
+          showLoadingOverlay({
+            title: "Finding the people in your photos…",
+            text: ftxt,
+            pct: mapped,
+            indeterminate: false,
+            showCancel: true,
+            cancelLabel: "Skip"
+          });
+        }
+      });
+      if (app.faceAbort.signal.aborted) autoClusters = [];
+    } catch {
+      autoClusters = [];
+    } finally {
+      app.faceAbort = null;
+    }
+  }
+
   setImportProgress(92, `Saving ${newPhotos.length.toLocaleString()} photos on your device…`);
   await Promise.all([
     savePhotos(app.photos),
@@ -450,9 +490,9 @@ async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
 
   setImportProgress(98, "Rendering your 3D timeline…");
   rebuildModel(false);
-  await new Promise((r) => setTimeout(r, 140));
+  await new Promise((r) => setTimeout(r, 120));
   setImportProgress(100, "Ready!");
-  await new Promise((r) => setTimeout(r, 180));
+  await new Promise((r) => setTimeout(r, 140));
 
   hideLoadingOverlay();
   $("welcomeOverlay").hidden = true;
@@ -461,12 +501,77 @@ async function ingestImportedPhotos(newPhotos, summaryExtra = "") {
 
   showToast(`Loaded ${newPhotos.length.toLocaleString()} photos${summaryExtra}!`);
 
-  // If user has no named people waves yet, gently offer the People & Face Scan studio
-  if (!app.people.length) {
-    setTimeout(() => {
-      openPeopleModal();
-      showToast("Tip: Tap 'Scan Faces On-Device' to build colored waves for the people in your photos!");
-    }, 650);
+  // Pop up the effortless "Who's in your photos?" quick-name sheet with the top grouped faces!
+  if (autoClusters.length) {
+    openQuickNameModal(autoClusters.slice(0, 6));
+  }
+}
+
+function openQuickNameModal(clusters) {
+  app.pendingFaceClusters = clusters.map((cl, idx) => ({
+    ...cl,
+    color: pickColorForIndex(app.people.length + idx)
+  }));
+  const list = $("quickNameList");
+  list.textContent = "";
+
+  app.pendingFaceClusters.forEach((cl, idx) => {
+    const row = document.createElement("div");
+    row.className = "qn-row";
+    row.style.setProperty("--p-col", cl.color);
+    const nPhotos = cl.photoIds.length;
+    row.innerHTML = `
+      <img class="qn-avatar" src="${cl.avatar}" alt="Person ${idx + 1}" />
+      <div class="qn-field">
+        <input class="qn-input" type="text" data-idx="${idx}" placeholder="Name (e.g. Mom, Sarah, Me)…" autocomplete="off" />
+        <div class="qn-count">Found in ${nPhotos} photo${nPhotos === 1 ? "" : "s"}</div>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+
+  $("quickNameModal").hidden = false;
+  const firstInput = list.querySelector(".qn-input");
+  if (firstInput && window.innerWidth > 760) firstInput.focus();
+}
+
+async function commitQuickNames() {
+  const inputs = Array.from($("quickNameList").querySelectorAll(".qn-input"));
+  const photoById = new Map(app.photos.map((p) => [p.id, p]));
+  let added = 0;
+
+  for (const inp of inputs) {
+    const idx = Number(inp.dataset.idx);
+    const cl = app.pendingFaceClusters[idx];
+    const name = (inp.value || "").trim().toUpperCase();
+    if (!cl || !name) continue;
+
+    if (!app.people.some((p) => p.name.toUpperCase() === name)) {
+      app.people.push({
+        id: `face_${Date.now()}_${app.people.length}`,
+        name,
+        color: cl.color,
+        hardDropoff: false,
+        avatar: cl.avatar || ""
+      });
+    }
+    for (const pid of cl.photoIds) {
+      const ph = photoById.get(pid);
+      if (!ph) continue;
+      const set = new Set((ph.people || []).map((t) => String(t).toUpperCase()));
+      set.add(name);
+      ph.people = Array.from(set);
+    }
+    added++;
+  }
+
+  app.pendingFaceClusters = [];
+  $("quickNameModal").hidden = true;
+
+  if (added > 0) {
+    await Promise.all([savePeople(app.people), savePhotos(app.photos)]);
+    rebuildModel(false);
+    showToast(`Added ${added} ${added === 1 ? "person" : "people"} to your glowing timeline!`);
   }
 }
 
@@ -488,7 +593,7 @@ async function handleLocalEntries(entries) {
         filterScreenshots: $("filterScreenshotsChk").checked,
         useFolderNames: false
       },
-      (pct, txt) => setImportProgress(pct, txt)
+      (pct, txt) => setImportProgress(Math.round((pct / 90) * 54), txt)
     );
     const notes = [];
     if (res.skippedScreenshots > 0) notes.push(` · skipped ${res.skippedScreenshots} screenshots`);
@@ -804,7 +909,7 @@ function bindEvents() {
               });
             }
           },
-          onProgress: (pct, txt) => setImportProgress(pct, txt)
+          onProgress: (pct, txt) => setImportProgress(Math.round((pct / 90) * 54), txt)
         }
       );
       if ($("gpStatusLine")) $("gpStatusLine").textContent = "";
@@ -879,12 +984,24 @@ function bindEvents() {
     if (!document.hidden) onPickerReturned();
   });
   $("loadingCancelBtn").onclick = () => {
+    // If we're in the auto face-scan stage, "Skip" skips face grouping and goes straight to timeline!
+    if (app.faceAbort) {
+      app.faceAbort.abort();
+      return;
+    }
     app.pickingFiles = false;
     clearTimeout(app.pickerFocusTimer);
     if (app.gpAbort) app.gpAbort.abort();
     hideLoadingOverlay();
     if (!app.photos.length) $("welcomeOverlay").hidden = false;
   };
+  $("quickNameDoneBtn").onclick = commitQuickNames;
+  const dismissQuickName = () => {
+    app.pendingFaceClusters = [];
+    $("quickNameModal").hidden = true;
+  };
+  $("quickNameSkipBtn").onclick = dismissQuickName;
+  $("quickNameCloseBtn").onclick = dismissQuickName;
   filesInput.onchange = async (ev) => {
     app.pickingFiles = false;
     clearTimeout(app.pickerFocusTimer);
@@ -1012,7 +1129,7 @@ function bindEvents() {
   };
 
   // Close modals on backdrop click or Escape
-  for (const id of ["importModal", "peopleModal", "chaptersModal"]) {
+  for (const id of ["importModal", "peopleModal", "chaptersModal", "quickNameModal"]) {
     $(id).addEventListener("click", (ev) => {
       if (ev.target === $(id)) {
         $(id).hidden = true;
@@ -1030,6 +1147,7 @@ function bindEvents() {
       $("importModal").hidden = true;
       $("peopleModal").hidden = true;
       $("chaptersModal").hidden = true;
+      $("quickNameModal").hidden = true;
       $("menuDrawer").hidden = true;
       if (!app.photos.length && !app.isImporting) $("welcomeOverlay").hidden = false;
     }

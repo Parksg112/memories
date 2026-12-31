@@ -72,7 +72,11 @@ export async function scanAndClusterFaces(photos, options = {}) {
     }
   }
 
-  const detectorOpts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 });
+  const isMobile = window.innerWidth < 760;
+  const detectorOpts = new faceapi.TinyFaceDetectorOptions({
+    inputSize: isMobile ? 256 : 320,
+    scoreThreshold: 0.44
+  });
   const clusters = []; // { centroid: Float32Array, count: number, photoIds: Set<string>, avatar: string, bestScore: number }
   const CLUSTER_THRESHOLD = 0.54;
 
