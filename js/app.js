@@ -47,7 +47,7 @@ const app = {
 
   playX: 0.08,
   autoGlide: true,
-  glideSeconds: 110,
+  glideSeconds: 220,
   showAllNames: false,
   isolatedPerson: "",
   activePerson: "",
@@ -198,7 +198,7 @@ function updateReadout(photo) {
 function syncPlayheadPhoto(force = false) {
   if (!app.model || !app.model.photos.length) return;
   const now = performance.now() / 1000;
-  if (!force && now - app.lastPhotoSwitch < (app.scrubbing ? 0.045 : 2.8)) return;
+  if (!force && now - app.lastPhotoSwitch < (app.scrubbing ? 0.045 : 6.5)) return;
 
   // Determine active dominant person right under the playhead
   let bestP = null, bestV = 0;
