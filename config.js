@@ -13,7 +13,7 @@
 
 window.ARCHIVAL_CONFIG = {
   APP_NAME: "ARCHIVAL",
-  GOOGLE_CLIENT_ID: "",
+  GOOGLE_CLIENT_ID: "858169165264-lrctkag2e6d322tlr8vif085o09cfgf3.apps.googleusercontent.com",
   DEFAULT_FILTER_SCREENSHOTS: true,
   MAX_STORED_PREVIEWS: 1400,
   FACE_API_CDN: "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.esm.js",

@@ -135,13 +135,13 @@
 
         <div class="welcome-simple-actions">
           <button id="welcomeAddPhotosBtn" class="hero-cta primary" type="button">
-            <span>✦ Add Your Photos</span>
+            <span>✦ Photos from Phone</span>
             <span class="hero-sub">Pick photos from your Camera Roll or photo library</span>
           </button>
 
           <button id="welcomeGPhotosBtn" class="hero-cta" type="button" hidden>
-            <span>Connect Google Photos ↗</span>
-            <span class="hero-sub">Sign in and pick albums directly</span>
+            <span>Google Photos ↗</span>
+            <span class="hero-sub">Sign in and pick straight from Google Photos</span>
           </button>
         </div>
       </div>
@@ -160,8 +160,8 @@
 
         <div id="dropZone" class="drop-zone">
           <div class="dz-icon">✦</div>
-          <div class="dz-title">Choose photos from your library</div>
-          <div class="dz-sub">Select as many photos as you'd like from your Camera Roll or photo library (JPG, PNG, WebP, or iPhone HEIC).</div>
+          <div class="dz-title">Photos from Phone</div>
+          <div class="dz-sub">Select photos from your Camera Roll or photo library (JPG, PNG, WebP, or iPhone HEIC). On a phone, 50–300 at a time works fastest — you can always add more batches.</div>
           <div class="dz-btns">
             <label id="selectPhotosLabel" class="pill-action primary large">
               ✦ Select Photos
@@ -170,17 +170,17 @@
           </div>
         </div>
 
+        <!-- Only appears automatically if GOOGLE_CLIENT_ID is configured in config.js -->
+        <div id="gpDirectWrap" class="gp-direct-wrap" hidden>
+          <button id="gpLaunchBtn" type="button" class="pill-action large" style="width:100%;">Connect Google Photos ↗</button>
+          <div id="gpStatusLine" class="status-line"></div>
+        </div>
+
         <div class="import-opts">
           <label class="check-row">
             <input id="filterScreenshotsChk" type="checkbox" checked />
             <span>Automatically skip screenshots &amp; documents</span>
           </label>
-        </div>
-
-        <!-- Only appears automatically if site owner configures GOOGLE_CLIENT_ID in config.js -->
-        <div id="gpDirectWrap" class="gp-direct-wrap" hidden>
-          <button id="gpLaunchBtn" type="button" class="pill-action primary" style="width:100%;">Connect Google Photos Picker ↗</button>
-          <div id="gpStatusLine" class="status-line"></div>
         </div>
       </div>
     </div>
@@ -198,6 +198,9 @@
         <div class="loading-track">
           <div id="importProgressFill" class="loading-fill"></div>
         </div>
+        <a id="loadingPickerLink" class="pill-action primary large" href="#" target="_blank" rel="noopener" hidden style="margin-top:8px;text-decoration:none;">
+          Open Google Photos Picker ↗
+        </a>
         <p class="loading-sub">100% private · processed locally on your device</p>
         <button id="loadingCancelBtn" class="loading-cancel-btn" type="button" hidden>Cancel</button>
       </div>

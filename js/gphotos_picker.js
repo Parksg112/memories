@@ -1,6 +1,7 @@
 // ============================================================================
 // ARCHIVAL V3 — 100% Client-Side Google Photos Picker API Integration
 // Uses Google Identity Services (GIS) OAuth Token Flow — zero server needed!
+// Mobile-safe: preloads GIS script & provides clickable Picker link fallback.
 // ============================================================================
 
 import { buildImageBlobs, formatDateLabel, isLikelyScreenshot } from "./importer.js";
@@ -9,7 +10,7 @@ const PICKER_SCOPE = "https://www.googleapis.com/auth/photospicker.mediaitems.re
 let gisLoadPromise = null;
 let accessToken = "";
 
-function loadGisScript() {
+export function preloadGisScript() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   if (gisLoadPromise) return gisLoadPromise;
   gisLoadPromise = new Promise((resolve, reject) => {
@@ -18,7 +19,10 @@ function loadGisScript() {
     s.async = true;
     s.defer = true;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error("Could not load Google Sign-In script (check internet connection)."));
+    s.onerror = () => {
+      gisLoadPromise = null;
+      reject(new Error("Could not load Google Sign-In script (check internet connection)."));
+    };
     document.head.appendChild(s);
   });
   return gisLoadPromise;
@@ -44,7 +48,7 @@ export function clearGoogleToken() {
 }
 
 async function requestAccessToken(clientId) {
-  await loadGisScript();
+  await preloadGisScript();
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
@@ -56,6 +60,9 @@ async function requestAccessToken(clientId) {
         } else {
           reject(new Error(resp?.error_description || resp?.error || "Google sign-in was cancelled."));
         }
+      },
+      error_callback: (err) => {
+        reject(new Error(err?.message || "Google sign-in popup was closed or blocked."));
       }
     });
     client.requestAccessToken({ prompt: accessToken ? "" : "consent" });
@@ -78,46 +85,60 @@ async function apiJson(url, opts = {}) {
   return res.json();
 }
 
-export async function runGooglePhotosPickerFlow(clientId, options = {}, onStatus = null, onProgress = null) {
+export async function runGooglePhotosPickerFlow(
+  clientId,
+  options = {},
+  { onStatus = null, onPickerReady = null, onProgress = null, signal = null } = {}
+) {
   const { filterScreenshots = true } = options;
   if (!clientId) {
-    throw new Error("Please enter a Google Cloud Web OAuth Client ID first (or use Takeout / Folder Drop).");
+    throw new Error("Google Photos is not configured yet.");
   }
 
-  if (onStatus) onStatus("Signing in with Google…");
+  if (onStatus) onStatus("Sign in with your Google account…");
   await requestAccessToken(clientId);
+  if (signal?.aborted) throw new Error("Cancelled.");
 
-  if (onStatus) onStatus("Opening Google Photos Picker…");
+  if (onStatus) onStatus("Creating your private Google Photos session…");
   const session = await apiJson("https://photospicker.googleapis.com/v1/sessions", {
     method: "POST",
     body: JSON.stringify({})
   });
 
   const sessionId = session.id;
-  const pickerUri = session.pickerUri;
-  if (!sessionId || !pickerUri) {
+  const rawPickerUri = session.pickerUri;
+  if (!sessionId || !rawPickerUri) {
     throw new Error("Google Photos Picker did not return a valid session.");
   }
 
+  // `/autoclose` closes Google's picker tab automatically on desktop when Done is clicked
+  const pickerUri = rawPickerUri.endsWith("/autoclose") ? rawPickerUri : `${rawPickerUri}/autoclose`;
   const popup = window.open(pickerUri, "archival_gphotos_picker", "width=980,height=760");
-  if (!popup) {
-    if (onStatus) onStatus(`Popup blocked — open Google Photos Picker manually: ${pickerUri}`);
-  } else {
-    if (onStatus) onStatus("Select your photos/albums in the Google Photos window, then click Done…");
+
+  if (onPickerReady) {
+    onPickerReady(pickerUri, !!popup);
+  }
+  if (onStatus) {
+    onStatus(
+      popup
+        ? "Select your photos in Google Photos and tap Done — this page updates automatically."
+        : "Tap the button below to open Google Photos, select your photos, and come back here."
+    );
   }
 
   // Poll until user finishes selecting photos in Google's Picker
   let ready = false;
-  const pollDelayMs = 2500;
-  for (let attempt = 0; attempt < 240; attempt++) {
+  const pollDelayMs = 2000;
+  for (let attempt = 0; attempt < 300; attempt++) {
+    if (signal?.aborted) break;
     await new Promise((r) => setTimeout(r, pollDelayMs));
+    if (signal?.aborted) break;
     const st = await apiJson(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`);
     if (st.mediaItemsSet) {
       ready = true;
       break;
     }
     if (popup && popup.closed && attempt > 2) {
-      // Check one final time in case user closed right after clicking Done
       const finalSt = await apiJson(`https://photospicker.googleapis.com/v1/sessions/${encodeURIComponent(sessionId)}`);
       if (finalSt.mediaItemsSet) ready = true;
       break;
@@ -127,11 +148,16 @@ export async function runGooglePhotosPickerFlow(clientId, options = {}, onStatus
   if (popup && !popup.closed) {
     try { popup.close(); } catch {}
   }
+  if (signal?.aborted) {
+    throw new Error("Google Photos import cancelled.");
+  }
   if (!ready) {
-    throw new Error("No photos were selected in Google Photos Picker.");
+    throw new Error("No photos were selected in Google Photos.");
   }
 
-  if (onStatus) onStatus("Fetching selected photo metadata…");
+  if (onPickerReady) onPickerReady("", false);
+  if (onProgress) onProgress(6, "Fetching selected photo list…");
+
   const items = [];
   let pageToken = "";
   do {
@@ -142,67 +168,95 @@ export async function runGooglePhotosPickerFlow(clientId, options = {}, onStatus
     pageToken = page.nextPageToken || "";
   } while (pageToken);
 
+  const photoItems = items.filter((it) => !it.type || it.type === "PHOTO");
+  const isMobile = window.innerWidth < 760;
+  const maxPreviews = isMobile ? 450 : ((window.ARCHIVAL_CONFIG && window.ARCHIVAL_CONFIG.MAX_STORED_PREVIEWS) || 1400);
+
+  // Evenly space preview downloads if user selected more than device cap
+  const previewSet = new Set();
+  if (photoItems.length <= maxPreviews) {
+    for (let i = 0; i < photoItems.length; i++) previewSet.add(i);
+  } else {
+    const stride = photoItems.length / maxPreviews;
+    for (let k = 0; k < maxPreviews; k++) previewSet.add(Math.min(photoItems.length - 1, Math.floor(k * stride)));
+  }
+
   const photos = [];
   let skippedScreenshots = 0;
+  let processed = 0;
 
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    const mf = it.mediaFile || {};
-    if (it.type && it.type !== "PHOTO") continue;
-    const filename = mf.filename || `google_photo_${i + 1}.jpg`;
-    if (filterScreenshots && isLikelyScreenshot(filename)) {
-      skippedScreenshots++;
-      continue;
-    }
+  // Download in parallel batches of 4 for 4x speed while keeping phone RAM calm
+  const BATCH = 4;
+  for (let start = 0; start < photoItems.length; start += BATCH) {
+    if (signal?.aborted) break;
+    const chunk = photoItems.slice(start, start + BATCH);
+    const results = await Promise.all(
+      chunk.map(async (it, offset) => {
+        const idx = start + offset;
+        const mf = it.mediaFile || {};
+        const filename = mf.filename || `google_photo_${idx + 1}.jpg`;
+        if (filterScreenshots && isLikelyScreenshot(filename)) {
+          skippedScreenshots++;
+          return null;
+        }
+        const baseUrl = mf.baseUrl;
+        if (!baseUrl) return null;
 
-    const baseUrl = mf.baseUrl;
-    if (!baseUrl) continue;
+        const d = it.createTime ? new Date(it.createTime) : new Date();
+        const year = isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
+        const month = isNaN(d.getTime()) ? 6 : d.getMonth() + 1;
+        const day = isNaN(d.getTime()) ? 15 : d.getDate();
+        const quarter = Math.floor((month - 1) / 3) + 1;
 
+        let previewBlob = null;
+        let thumbBlob = null;
+        if (previewSet.has(idx)) {
+          try {
+            const imgRes = await fetch(`${baseUrl}=w1024-h1024`, {
+              headers: { Authorization: `Bearer ${accessToken}` }
+            });
+            if (imgRes.ok) {
+              const rawBlob = await imgRes.blob();
+              const blobs = await buildImageBlobs(rawBlob);
+              if (blobs) {
+                if (filterScreenshots && isLikelyScreenshot(filename, blobs.width, blobs.height)) {
+                  skippedScreenshots++;
+                  return null;
+                }
+                previewBlob = blobs.previewBlob;
+                thumbBlob = blobs.thumbBlob;
+              }
+            }
+          } catch {
+            // keep date metadata even if one preview fetch fails
+          }
+        }
+
+        return {
+          id: `gp_${it.id || idx}_${year}`,
+          name: filename,
+          year,
+          month,
+          day,
+          quarter,
+          timestamp: isNaN(d.getTime()) ? Date.now() : d.getTime(),
+          dateLabel: formatDateLabel(year, month, day),
+          lat: null,
+          lon: null,
+          album: "GOOGLE PHOTOS",
+          people: [],
+          source: "gphotos",
+          previewBlob,
+          thumbBlob
+        };
+      })
+    );
+
+    for (const r of results) if (r) photos.push(r);
+    processed += chunk.length;
     if (onProgress) {
-      onProgress(
-        Math.round(((i + 1) / Math.max(1, items.length)) * 96),
-        `Importing from Google Photos (${i + 1}/${items.length})…`
-      );
-    }
-
-    try {
-      const imgRes = await fetch(`${baseUrl}=w1024-h1024`, {
-        headers: { Authorization: `Bearer ${accessToken}` }
-      });
-      if (!imgRes.ok) continue;
-      const rawBlob = await imgRes.blob();
-      const blobs = await buildImageBlobs(rawBlob);
-      if (!blobs) continue;
-      if (filterScreenshots && isLikelyScreenshot(filename, blobs.width, blobs.height)) {
-        skippedScreenshots++;
-        continue;
-      }
-
-      const d = it.createTime ? new Date(it.createTime) : new Date();
-      const year = isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
-      const month = isNaN(d.getTime()) ? 6 : d.getMonth() + 1;
-      const day = isNaN(d.getTime()) ? 15 : d.getDate();
-      const quarter = Math.floor((month - 1) / 3) + 1;
-
-      photos.push({
-        id: `gp_${it.id || i}_${year}`,
-        name: filename,
-        year,
-        month,
-        day,
-        quarter,
-        timestamp: isNaN(d.getTime()) ? Date.now() : d.getTime(),
-        dateLabel: formatDateLabel(year, month, day),
-        lat: null,
-        lon: null,
-        album: "GOOGLE PHOTOS",
-        people: [],
-        source: "gphotos",
-        previewBlob: blobs.previewBlob,
-        thumbBlob: blobs.thumbBlob
-      });
-    } catch {
-      // Skip individual failed downloads gracefully
+      const pct = 10 + Math.round((processed / Math.max(1, photoItems.length)) * 80);
+      onProgress(pct, `Importing from Google Photos (${processed} of ${photoItems.length})…`);
     }
   }
 
@@ -212,6 +266,6 @@ export async function runGooglePhotosPickerFlow(clientId, options = {}, onStatus
     headers: { Authorization: `Bearer ${accessToken}` }
   }).catch(() => {});
 
-  if (onProgress) onProgress(100, `Imported ${photos.length} photos from Google Photos!`);
+  if (onProgress) onProgress(90, `Saving ${photos.length} photos to your device…`);
   return { photos, skippedScreenshots };
 }

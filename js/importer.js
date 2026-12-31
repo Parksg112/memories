@@ -374,7 +374,9 @@ export async function importLocalFileEntries(entries, options = {}, onProgress =
   const {
     filterScreenshots = true,
     useFolderNames = true,
-    maxStoredPreviews = (window.ARCHIVAL_CONFIG && window.ARCHIVAL_CONFIG.MAX_STORED_PREVIEWS) || 1400
+    maxStoredPreviews = window.innerWidth < 760
+      ? 450
+      : ((window.ARCHIVAL_CONFIG && window.ARCHIVAL_CONFIG.MAX_STORED_PREVIEWS) || 1400)
   } = options;
 
   const cleanEntries = entries.filter(({ file }) => file && !file.name.startsWith(".") && !file.name.startsWith("._"));

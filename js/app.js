@@ -17,6 +17,7 @@ import {
 } from "./importer.js";
 import {
   getConfiguredClientId,
+  preloadGisScript,
   runGooglePhotosPickerFlow
 } from "./gphotos_picker.js";
 import { scanAndClusterFaces } from "./face_engine.js";
@@ -56,6 +57,7 @@ const app = {
   activePhotoId: "",
 
   faceAbort: null,
+  gpAbort: null,
   taggingPersonName: "",
   hudTimer: null,
   expandTimer: null
@@ -355,7 +357,7 @@ function setupScrubbing() {
 // ---------------------------------------------------------------------------
 // Import Pipeline (Photo Library / Drag-Drop / Google Photos Picker)
 // ---------------------------------------------------------------------------
-function showLoadingOverlay({ title = "Loading your photos…", text = "Reading photos…", pct = 0, indeterminate = false, showCancel = false } = {}) {
+function showLoadingOverlay({ title = "Loading your photos…", text = "Reading photos…", pct = 0, indeterminate = false, showCancel = false, pickerUrl = "" } = {}) {
   $("welcomeOverlay").hidden = true;
   $("importModal").hidden = true;
   $("menuDrawer").hidden = true;
@@ -372,12 +374,22 @@ function showLoadingOverlay({ title = "Loading your photos…", text = "Reading 
     fill.style.width = `${clamped}%`;
     $("importProgressPct").textContent = `${clamped}%`;
   }
+  const link = $("loadingPickerLink");
+  if (link) {
+    if (pickerUrl) {
+      link.href = pickerUrl;
+      link.hidden = false;
+    } else {
+      link.hidden = true;
+    }
+  }
   $("loadingCancelBtn").hidden = !showCancel;
 }
 
 function hideLoadingOverlay() {
   $("loadingOverlay").hidden = true;
   $("importProgressFill").classList.remove("indeterminate");
+  if ($("loadingPickerLink")) $("loadingPickerLink").hidden = true;
   $("loadingCancelBtn").hidden = true;
 }
 
@@ -734,8 +746,9 @@ function bindEvents() {
   };
   $("drawerCloseBtn").onclick = () => { $("menuDrawer").hidden = true; };
 
-  // Welcome onboarding actions (super clean 1-tap!)
+  // Welcome onboarding actions (2 clean options: Photos from Phone + Google Photos!)
   const hasPublicClientId = !!getConfiguredClientId(app.settings);
+  if (hasPublicClientId) preloadGisScript().catch(() => {});
   if ($("welcomeGPhotosBtn")) $("welcomeGPhotosBtn").hidden = !hasPublicClientId;
   if ($("gpDirectWrap")) $("gpDirectWrap").hidden = !hasPublicClientId;
 
@@ -752,25 +765,58 @@ function bindEvents() {
       openImportModal();
       return;
     }
-    $("welcomeOverlay").hidden = true;
-    openImportModal();
+    app.isImporting = true;
+    app.gpAbort = new AbortController();
+    showLoadingOverlay({
+      title: "Connecting Google Photos…",
+      text: "Sign in with Google to choose your photos…",
+      indeterminate: true,
+      showCancel: true
+    });
     if ($("gpLaunchBtn")) $("gpLaunchBtn").disabled = true;
-    if ($("gpStatusLine")) $("gpStatusLine").textContent = "Opening Google Photos Picker…";
+    let currentPickerUrl = "";
     try {
       const res = await runGooglePhotosPickerFlow(
         cid,
         { filterScreenshots: $("filterScreenshotsChk").checked },
-        (st) => { if ($("gpStatusLine")) $("gpStatusLine").textContent = st; },
-        (pct, txt) => setImportProgress(pct, txt)
+        {
+          signal: app.gpAbort.signal,
+          onStatus: (st) => {
+            showLoadingOverlay({
+              title: currentPickerUrl ? "Pick Your Photos" : "Connecting Google Photos…",
+              text: st,
+              indeterminate: true,
+              showCancel: true,
+              pickerUrl: currentPickerUrl
+            });
+          },
+          onPickerReady: (url, popupOpened) => {
+            currentPickerUrl = url || "";
+            if (url) {
+              showLoadingOverlay({
+                title: popupOpened ? "Choose Photos in Google Photos" : "Open Google Photos",
+                text: popupOpened
+                  ? "Select your photos in the Google Photos window and tap Done — or tap below to reopen it."
+                  : "Tap the button below to pick your photos in Google Photos, then return to this tab.",
+                indeterminate: true,
+                showCancel: true,
+                pickerUrl: url
+              });
+            }
+          },
+          onProgress: (pct, txt) => setImportProgress(pct, txt)
+        }
       );
       if ($("gpStatusLine")) $("gpStatusLine").textContent = "";
       await ingestImportedPhotos(res.photos, " from Google Photos");
     } catch (err) {
-      if ($("gpStatusLine")) $("gpStatusLine").textContent = err.message || "Cancelled.";
+      if ($("gpStatusLine")) $("gpStatusLine").textContent = "";
       hideLoadingOverlay();
       if (!app.photos.length) $("welcomeOverlay").hidden = false;
-      showToast(err.message || "Google Photos Picker cancelled", true);
+      showToast(err.message || "Google Photos import cancelled", true);
     } finally {
+      app.isImporting = false;
+      app.gpAbort = null;
       if ($("gpLaunchBtn")) $("gpLaunchBtn").disabled = false;
     }
   };
@@ -835,8 +881,9 @@ function bindEvents() {
   $("loadingCancelBtn").onclick = () => {
     app.pickingFiles = false;
     clearTimeout(app.pickerFocusTimer);
+    if (app.gpAbort) app.gpAbort.abort();
     hideLoadingOverlay();
-    if (!app.photos.length) $("importModal").hidden = false;
+    if (!app.photos.length) $("welcomeOverlay").hidden = false;
   };
   filesInput.onchange = async (ev) => {
     app.pickingFiles = false;
