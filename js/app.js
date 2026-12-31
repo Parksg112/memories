@@ -30,7 +30,6 @@ import {
   yearAndChapterAtX
 } from "./timeline.js";
 import { AmbientAudio } from "./audio.js";
-import { exportTimelineStoryPng } from "./story_export.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -1088,31 +1087,6 @@ function bindEvents() {
     const on = audio.toggle();
     $("musicToggleBtn").textContent = on ? "ON" : "OFF";
     $("musicToggleBtn").classList.toggle("on", on);
-  };
-  $("audioFileInput").onchange = (ev) => {
-    const f = ev.target.files?.[0];
-    if (!f) return;
-    audio.loadFile(f);
-    $("trackNameTag").textContent = audio.trackName;
-    if (!audio.playing) {
-      audio.start();
-      $("musicToggleBtn").textContent = "ON";
-      $("musicToggleBtn").classList.add("on");
-    }
-    showToast(`Playing "${audio.trackName}" on loop`);
-  };
-  $("exportStoryBtn").onclick = () => {
-    exportTimelineStoryPng(app.model);
-    showToast("Saved 9:16 Instagram Story timeline image!");
-  };
-  $("fullscreenBtn").onclick = () => {
-    const el = document.documentElement;
-    if (!document.fullscreenElement) {
-      (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
-    } else {
-      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
-    }
-    $("menuDrawer").hidden = true;
   };
   $("resetDataBtn").onclick = async () => {
     if (!confirm("Clear your imported photos and people from this browser?")) return;
